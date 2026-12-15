@@ -61,8 +61,12 @@ export function formatOrderDateTime(value: string): string {
 export type OrderPowerDisplayLine = {
   key: string;
   order: OrderRecord;
+  wholesaleLineItemId?: string;
   /** Ordered pieces for this power row. */
   quantity: number;
+  /** Recorded stock pick on a catalog-native wholesale line. */
+  catalogPickedQuantity?: number;
+  eye?: string | null;
   sph: number | null;
   cyl: number | null;
   axis: number | null;
@@ -99,7 +103,15 @@ function lineFromWholesaleItem(
   return {
     key: `${order.id}:${line.id || line.powerKey || 'line'}:${index}`,
     order,
+    wholesaleLineItemId: line.lensProductPowerId ? line.id : undefined,
     quantity: Math.max(1, Number(line.quantity) || 1),
+    catalogPickedQuantity:
+      line.lensProductPowerId &&
+      typeof line.pickedQuantity === 'number' &&
+      Number.isFinite(line.pickedQuantity)
+        ? line.pickedQuantity
+        : undefined,
+    eye: line.eye,
     sph: toNullablePower(line.sph),
     cyl: toNullablePower(line.cyl),
     axis: line.axis ?? null,
@@ -138,6 +150,7 @@ export function getOrderPowerDisplayLines(order: OrderRecord): OrderPowerDisplay
 export function orderPowerLineToLensItem(line: OrderPowerDisplayLine): LensItem {
   const order = line.order;
   const catalog = order.progressiveLens ?? order.kryptokLens ?? order.singleVisionLens;
+  const catalogLabel = order.catalogLabel?.trim() ?? null;
   const lensType = formatLensType(order.lensType) as LensType;
 
   return {
@@ -161,7 +174,7 @@ export function orderPowerLineToLensItem(line: OrderPowerDisplayLine): LensItem 
     quantity: Math.max(1, Number(line.quantity) || 1),
     createdAt: order.createdAt,
     lensType,
-    brand: catalog?.brand ?? null,
+    brand: catalogLabel ?? catalog?.brand ?? null,
     coating: catalog?.coating ?? null,
     item: catalog && 'item' in catalog ? (catalog.item ?? null) : null,
     index:

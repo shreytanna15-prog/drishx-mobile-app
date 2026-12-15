@@ -22,6 +22,7 @@ import { CoatingDot } from '@/components/coating-dot';
 import { LensProductListCard } from '@/components/lens-product-list-card';
 import { StorefrontProductCard } from '@/components/storefront-product-card';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { useTopContentInset } from '@/hooks/use-top-content-inset';
 import { useBrandColors } from '@/lib/theme-provider';
 import {
   DEFAULT_LENS_SORT,
@@ -40,9 +41,11 @@ import {
 } from '@/lib/lenses-api';
 import { useOrderMode } from '@/lib/order-mode';
 import type { LensItem } from '@/lib/types/lens';
+import { storefrontProductBuyParams } from '@/lib/storefront-navigation';
 import {
   parseWholesaleCategory,
   wholesaleCategoryToFilter,
+  type WholesaleCategoryId,
 } from '@/lib/wholesale-navigation';
 
 function LensRow({ item, onPress }: { item: LensItem; onPress: () => void }) {
@@ -80,6 +83,7 @@ function filterStorefrontProducts(
 export default function ShopProductsScreen() {
   const colors = useBrandColors();
   const styles = useThemedStyles(createStyles);
+  const topInset = useTopContentInset();
   const router = useRouter();
   const { setMode } = useOrderMode();
   const params = useLocalSearchParams<{
@@ -88,7 +92,10 @@ export default function ShopProductsScreen() {
     cardId?: string;
   }>();
 
-  const category = useMemo(() => parseWholesaleCategory(params.category), [params.category]);
+  const category: WholesaleCategoryId = useMemo(
+    () => parseWholesaleCategory(params.category),
+    [params.category]
+  );
   const selectedItem = useMemo(() => {
     const raw = Array.isArray(params.item) ? params.item[0] : params.item;
     return raw?.trim() ?? '';
@@ -98,6 +105,11 @@ export default function ShopProductsScreen() {
     return raw?.trim() ?? '';
   }, [params.cardId]);
   const useStorefront = Boolean(cardId);
+
+  useEffect(() => {
+    if (cardId) return;
+    router.replace({ pathname: '/shop/search', params: { q: selectedItem || category } } as never);
+  }, [cardId, selectedItem, category, router]);
 
   const filter = useMemo(() => wholesaleCategoryToFilter(category), [category]);
 
@@ -290,23 +302,6 @@ export default function ShopProductsScreen() {
     void loadStorefront();
   }, [cardId, loadStorefront]);
 
-  useEffect(() => {
-    if (cardId) return;
-    pageRef.current = 1;
-    hasMoreRef.current = true;
-    setInitialLoading(true);
-    void loadPage(1, true);
-  }, [
-    filter,
-    selectedItem,
-    cardId,
-    debouncedSearch,
-    sort,
-    selectedCoating,
-    selectedPowerShape,
-    loadPage,
-  ]);
-
   const loadNextPage = useCallback(() => {
     if (useStorefront) return;
     if (!hasMoreRef.current || loadingMoreRef.current || isRefreshing) return;
@@ -347,9 +342,20 @@ export default function ShopProductsScreen() {
           ? 'No products match this card yet.'
           : 'No products found.';
 
+  if (!cardId) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.centeredState}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.stateText}>Opening the current catalog…</Text>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={[styles.safe, { paddingTop: topInset }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
             <MaterialIcons name="arrow-back" size={22} color={colors.primary} />
@@ -520,7 +526,17 @@ export default function ShopProductsScreen() {
                 contentContainerStyle={styles.listContent}
                 showsVerticalScrollIndicator={false}
                 ItemSeparatorComponent={() => <View style={styles.separator} />}
-                renderItem={({ item }) => <StorefrontProductCard item={item} />}
+                renderItem={({ item }) => (
+                  <StorefrontProductCard
+                    item={item}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/shop/storefront-product',
+                        params: storefrontProductBuyParams(item, category, cardId),
+                      } as never)
+                    }
+                  />
+                )}
                 ListEmptyComponent={
                   <View style={styles.centeredState}>
                     <MaterialIcons name="search-off" size={40} color={colors.textMuted} />
@@ -571,7 +587,7 @@ export default function ShopProductsScreen() {
             )}
           </View>
         )}
-      </SafeAreaView>
+      </View>
 
       <Modal visible={sortOpen} animationType="slide" onRequestClose={() => setSortOpen(false)}>
         <SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>

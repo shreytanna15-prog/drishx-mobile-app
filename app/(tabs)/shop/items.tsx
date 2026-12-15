@@ -12,11 +12,11 @@ import {
   View,
   type ImageSourcePropType,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CategoryLensBleed } from '@/components/shop-category-card';
 import type { BrandColorScheme } from '@/constants/brand-colors';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { useTopContentInset } from '@/hooks/use-top-content-inset';
 import { useBrandColors, useResolvedColorScheme } from '@/lib/theme-provider';
 import {
   catalogImageSourceForShopCategory,
@@ -69,6 +69,7 @@ export default function ShopItemsScreen() {
   const colors = useBrandColors();
   const colorScheme = useResolvedColorScheme();
   const styles = useThemedStyles(createStyles);
+  const topInset = useTopContentInset();
   const router = useRouter();
   const { setMode } = useOrderMode();
   const params = useLocalSearchParams<{ category?: string }>();
@@ -121,7 +122,7 @@ export default function ShopItemsScreen() {
 
   return (
     <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={[styles.safe, { paddingTop: topInset }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
             <MaterialIcons name="arrow-back" size={22} color={colors.primary} />
@@ -184,7 +185,7 @@ export default function ShopItemsScreen() {
             }
           />
         )}
-      </SafeAreaView>
+      </View>
     </View>
   );
 }

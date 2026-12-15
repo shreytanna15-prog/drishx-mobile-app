@@ -14,6 +14,8 @@ export const QUERY_REGISTRY = {
   getReturnRequest: "getReturnRequest",
   getOutstandingReceivables: "getOutstandingReceivables",
   getCatalogPowers: "getCatalogPowers",
+  getWholesaleCatalogPowers: "getWholesaleCatalogPowers",
+  getWholesaleStorefrontProducts: "getWholesaleStorefrontProducts",
   getCatalogDeliveryServices: "getCatalogDeliveryServices",
   getOrderModifications: "getOrderModifications",
 } as const;

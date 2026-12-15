@@ -28,14 +28,17 @@ export const ORDER_NOTES_MAX_LENGTH = 2000;
 export type WholesaleOrderLineItem = {
   id: string;
   powerKey: string;
+  lensProductPowerId?: string | null;
   quantity: number;
   reservedQuantity?: number;
+  pickedQuantity?: number;
   unitPrice?: number;
   totalAmount?: number;
   sph: number;
   cyl?: number | null;
   axis?: number | null;
   add?: number | null;
+  eye?: string | null;
   needsProcurement?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -44,6 +47,8 @@ export type WholesaleOrderLineItem = {
 export type OrderRecord = {
   id: string;
   lensProductPowerId?: string | null;
+  /** Products-catalog display name from the API when present. */
+  catalogLabel?: string | null;
   orderNumber?: number | null;
   checkoutBatchId?: string | null;
   orderImageUrl?: string | null;
@@ -191,7 +196,7 @@ type CreateOrderPayload = {
   userId?: string;
   deliveryServiceId?: string;
   lensProductPowerId?: string;
-  stockMode?: 'LIVE' | 'NON_LIVE';
+  stockMode?: 'LIVE';
 };
 
 function buildOrderPayload(item: CartItem): CreateOrderPayload {
@@ -244,6 +249,9 @@ export async function wholesaleCheckout(
     }
 > {
   try {
+    if (!(await getIsOnline())) {
+      return { success: false, error: 'Reconnect to place a LIVE wholesale order. Your cart is saved.' };
+    }
     const response = await apiFetch(`${BACKEND_BASE_URL}/api/orders/wholesale-checkout`, {
       method: 'POST',
       headers,
@@ -257,8 +265,6 @@ export async function wholesaleCheckout(
           ? { deliveryServiceId: deliveryServiceId.trim() }
           : {}),
       }),
-      queueWhenOffline: true,
-      queueLabel: 'Place wholesale order',
     });
 
     const result = await response.json().catch(() => ({}));
@@ -267,7 +273,7 @@ export async function wholesaleCheckout(
     const procurementCount =
       typeof result.procurementCount === 'number' ? result.procurementCount : 0;
 
-    if (!response.ok) {
+    if (!response.ok || (Array.isArray(result.failures) && result.failures.length > 0)) {
       return {
         success: false,
         error: result?.error || 'Failed to place wholesale orders.',
@@ -283,9 +289,6 @@ export async function wholesaleCheckout(
       procurementCount,
     };
   } catch (error) {
-    if (isOfflineQueuedError(error)) {
-      return { success: true, successCount: 0, procurementCount: 0, queued: true };
-    }
     return {
       success: false,
       error:
@@ -306,6 +309,9 @@ export async function createOrder(
   | { success: false; error: string }
 > {
   try {
+    if (!(await getIsOnline())) {
+      return { success: false, error: 'Reconnect to place a LIVE order. Your cart is saved.' };
+    }
     const body = buildOrderPayload(item);
     const payload = {
       ...body,
@@ -319,8 +325,6 @@ export async function createOrder(
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      queueWhenOffline: true,
-      queueLabel: 'Place order',
     });
 
     const result = await response.json();
@@ -333,9 +337,6 @@ export async function createOrder(
     const status = typeof order?.status === 'string' ? order.status : 'PENDING';
     return { success: true, orderId: order?.id ?? result.id, status };
   } catch (error) {
-    if (isOfflineQueuedError(error)) {
-      return { success: true, orderId: error.queueId, status: 'PENDING', queued: true };
-    }
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to place order.',
@@ -360,7 +361,8 @@ export async function createOrderFromLens(
   const cartLikeItem: CartItem = {
     ...lens,
     cartLineId: lens.id,
-    cartLineKey: lens.id,
+    // Staff selection is not a customer cart reservation.
+    cartLineKey: '',
     cartQuantity: safeQuantity,
     isBackorder: false,
   };
@@ -735,6 +737,23 @@ export async function updateOrderStatus(
   }
 
   return result;
+}
+
+/** Stock picks are LIVE writes and must never be queued while offline. */
+export async function updateWholesaleLinePick(
+  orderId: string,
+  lineId: string,
+  pickedQuantity: number,
+  headers: Record<string, string>
+): Promise<OrderRecord> {
+  if (!(await getIsOnline())) throw new Error('Reconnect to update this wholesale power pick.');
+  const response = await apiFetch(
+    `${BACKEND_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/wholesale-lines/${encodeURIComponent(lineId)}/pick`,
+    { method: 'PUT', headers, body: JSON.stringify({ pickedQuantity }) }
+  );
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result?.error || 'Could not update wholesale power pick.');
+  return result as OrderRecord;
 }
 
 function hasOrderPrescription(order: OrderRecord): boolean {

@@ -42,7 +42,7 @@ function ItemCard({
   imageSource?: ImageSourcePropType | null;
 }) {
   const styles = useThemedStyles(createStyles);
-  const disabled = item.productCount < 1;
+  const disabled = item.productCount < 1 || !item.id;
 
   return (
     <Pressable
@@ -153,12 +153,12 @@ export default function WholesaleItemsScreen() {
                 )}
                 onPress={() =>
                   router.push({
-                    pathname: '/wholesale/products',
+                    pathname: '/wholesale/catalog-products',
                     params: {
                       category,
-                      item: item.name,
+                      cardId: item.id,
                     },
-                  })
+                  } as never)
                 }
               />
             )}

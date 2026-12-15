@@ -231,6 +231,7 @@ export type UpsertWholesaleCartInput = {
   gridMode: WholesaleSpec['gridMode'];
   defaultPairsPerCell: number;
   qtyOverrides?: Record<string, number>;
+  powerIdOverrides?: Record<string, string>;
   productAxis?: number | null;
   isBifocalLens: boolean;
   isSingleVision: boolean;

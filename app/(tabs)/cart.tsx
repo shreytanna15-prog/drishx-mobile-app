@@ -97,18 +97,19 @@ export default function CartTabScreen() {
         deliveryServiceId || undefined
       );
 
+      successCount += wholesaleResult.successCount ?? 0;
+      procurementCount += wholesaleResult.procurementCount ?? 0;
       if (wholesaleResult.success) {
-        successCount += wholesaleResult.successCount;
         if (wholesaleResult.queued) {
           queuedCount += 1;
         }
-        procurementCount += wholesaleResult.procurementCount;
       } else {
-        failures.push(mapCheckoutErrorMessage(wholesaleResult.error));
         if (wholesaleResult.partialFailures?.length) {
           failures.push(
             ...wholesaleResult.partialFailures.map(mapCheckoutErrorMessage)
           );
+        } else {
+          failures.push(mapCheckoutErrorMessage(wholesaleResult.error));
         }
       }
     }

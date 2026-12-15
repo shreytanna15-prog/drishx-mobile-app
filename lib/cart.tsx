@@ -33,7 +33,7 @@ type CartContextValue = {
   setCartQuantity: (item: LensItem, quantity: number) => Promise<{ message?: string }>;
   /** Wholesale grid: set many lines in one (or chunked) API call. */
   bulkSetCartQuantities: (
-    lines: Array<{ item: LensItem; quantity: number }>
+    lines: Array<{ item: LensItem; quantity: number; cartLineKey?: string; lineType?: 'RETAIL' | 'WHOLESALE' }>
   ) => Promise<{ savedCount: number; message?: string }>;
   addWholesaleBatchToCart: (
     input: UpsertWholesaleCartInput
@@ -65,6 +65,7 @@ function toLensItemFromCartItem(item: CartItem): LensItem {
     brand: item.brand,
     item: item.item,
     coating: item.coating,
+    lensProductPowerId: item.lensProductPowerId,
   };
 }
 
@@ -222,13 +223,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   const bulkSetCartQuantities = useCallback(
-    async (lines: Array<{ item: LensItem; quantity: number }>) => {
+    async (lines: Array<{ item: LensItem; quantity: number; cartLineKey?: string; lineType?: 'RETAIL' | 'WHOLESALE' }>) => {
       if (lines.length === 0) {
         return { savedCount: 0 };
       }
 
-      const optimisticItems: CartItem[] = lines.map(({ item, quantity }) => {
-        const cartLineId = buildCartLineId(item);
+      const optimisticItems: CartItem[] = lines.map(({ item, quantity, cartLineKey, lineType }) => {
+        const cartLineId = cartLineKey || buildCartLineId(item);
         const safeQuantity = Math.max(1, Math.floor(quantity));
         return {
           ...item,
@@ -237,6 +238,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           cartQuantity: safeQuantity,
           reservedQuantity: 0,
           isBackorder: false,
+          lineType: lineType ?? 'RETAIL',
         };
       });
 

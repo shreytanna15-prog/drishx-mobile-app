@@ -86,7 +86,7 @@ export default function OrderDetailsScreen() {
   }, [groupKeyParam, orderIdParam, orders]);
 
   const handleUpdateLine = useCallback(
-    async (orderId: string, payload: { status: OrderTrackingStatus; pickedQuantity: number }) => {
+    async (orderId: string, payload: { status: OrderTrackingStatus; pickedQuantity?: number }) => {
       setUpdatingOrderId(orderId);
       try {
         await updateOrderStatus(orderId, payload.status, getAuthHeaders(), payload.pickedQuantity);
