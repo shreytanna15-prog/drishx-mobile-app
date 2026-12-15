@@ -19,7 +19,6 @@ export default function OnBehalfCatalogScreen() {
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [mode, setMode] = useState<'LIVE' | 'NON_LIVE'>('LIVE');
   const [deliveryId, setDeliveryId] = useState('');
   const { data, loading, error, refetch } = useGetCatalogPowers({ q, page, limit: 20 });
   const { data: services } = useGetCatalogDeliveryServices();
@@ -45,8 +44,13 @@ export default function OnBehalfCatalogScreen() {
 
   const selected = data?.items.find((item) => item.id === selectedId);
   const units = Number(quantity);
-  const canOrder = Boolean(selected && deliveryId && Number.isInteger(units) && units > 0 &&
-    (mode !== 'LIVE' || units <= selected.available));
+  const canOrder = Boolean(
+    selected &&
+      deliveryId &&
+      Number.isInteger(units) &&
+      units > 0 &&
+      units <= selected.available
+  );
 
   return (
     <ScrollView contentContainerStyle={[styles.wrap, { backgroundColor: colors.background }]}>
@@ -77,14 +81,7 @@ export default function OnBehalfCatalogScreen() {
       {selected ? (
         <View style={[styles.card, { borderColor: colors.cardBorder, backgroundColor: colors.card, gap: 10 }]}>
           <Text style={{ color: colors.text, fontWeight: '700' }}>Order {selected.skuCode}</Text>
-          <View style={styles.row}>
-            <Pressable onPress={() => setMode('LIVE')} style={[styles.chip, mode === 'LIVE' && { backgroundColor: colors.primary }]}>
-              <Text style={{ color: mode === 'LIVE' ? '#fff' : colors.text }}>LIVE</Text>
-            </Pressable>
-            <Pressable onPress={() => setMode('NON_LIVE')} style={[styles.chip, mode === 'NON_LIVE' && { backgroundColor: colors.primary }]}>
-              <Text style={{ color: mode === 'NON_LIVE' ? '#fff' : colors.text }}>NON_LIVE</Text>
-            </Pressable>
-          </View>
+          <Text style={{ color: colors.text }}>Quantity</Text>
           <TextInput value={quantity} onChangeText={setQuantity} keyboardType="number-pad"
             style={[styles.input, { color: colors.text, borderColor: colors.cardBorder, backgroundColor: colors.background, flex: 1 }]} />
           {(services ?? []).filter((s) => s.isActive !== false).map((service) => (
@@ -97,7 +94,7 @@ export default function OnBehalfCatalogScreen() {
           <Pressable disabled={!canOrder || pending}
             style={[styles.button, { backgroundColor: colors.primary, opacity: canOrder && !pending ? 1 : 0.5 }]}
             onPress={() => void mutate({
-              lensProductPowerId: selected.id, quantity: units, stockMode: mode, deliveryServiceId: deliveryId, userId: context.userId,
+              lensProductPowerId: selected.id, quantity: units, deliveryServiceId: deliveryId, userId: context.userId,
             })}>
             <Text style={{ color: '#fff', fontWeight: '700' }}>{pending ? 'Placing…' : 'Place on-behalf order'}</Text>
           </Pressable>

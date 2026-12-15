@@ -35,14 +35,14 @@ import {
   normalizeOrderStatus,
   type OrderTrackingStatus,
 } from '@/lib/order-tracking';
-import type { OrderRecord } from '@/lib/orders-api';
+import { updateWholesaleLinePick, type OrderRecord } from '@/lib/orders-api';
 
 
 type EmployeeOrderGroupDetailProps = {
   group: OrderListGroup;
   onUpdateLine: (
     orderId: string,
-    payload: { status: OrderTrackingStatus; pickedQuantity: number }
+    payload: { status: OrderTrackingStatus; pickedQuantity?: number }
   ) => Promise<void>;
   updatingOrderId: string | null;
   getAuthHeaders: () => Record<string, string>;
@@ -329,10 +329,12 @@ export function EmployeeOrderGroupDetail({
 
       const message =
         payload.status === 'CANCELLED'
-          ? 'Cancel this product range? Stock will be restored.'
+          ? selectedLine.wholesaleLineItemId
+            ? 'Cancel the entire grouped wholesale order? All picked power lines will be restored.'
+            : 'Cancel this product range? Stock will be restored.'
           : `Update this range to ${payload.pickedQuantity} picked pair${payload.pickedQuantity === 1 ? '' : 's'} with status "${formatOrderStatusLabel(payload.status)}"?`;
 
-      await new Promise<void>((resolve, reject) => {
+       await new Promise<void>((resolve) => {
         appAlert('Update product range', message, [
           { text: 'Cancel', style: 'cancel', onPress: () => resolve() },
           {
@@ -340,17 +342,30 @@ export function EmployeeOrderGroupDetail({
             onPress: async () => {
               setUpdatingLine(true);
               try {
-                const assignments = distributePickedAcrossOrders(selectedLineOrders, payload.pickedQuantity);
-                for (const assignment of assignments) {
-                  await onUpdateLine(assignment.orderId, {
-                    status: payload.status,
-                    pickedQuantity: assignment.pickedQuantity,
-                  });
-                }
+                 if (selectedLine.wholesaleLineItemId) {
+                   if (payload.status !== 'CANCELLED') {
+                     await updateWholesaleLinePick(
+                       selectedLine.orderId,
+                       selectedLine.wholesaleLineItemId,
+                       payload.pickedQuantity,
+                       getAuthHeaders()
+                     );
+                   }
+                   await onUpdateLine(selectedLine.orderId, { status: payload.status });
+                 } else {
+                   const assignments = distributePickedAcrossOrders(selectedLineOrders, payload.pickedQuantity);
+                   for (const assignment of assignments) {
+                     await onUpdateLine(assignment.orderId, {
+                       status: payload.status,
+                       pickedQuantity: assignment.pickedQuantity,
+                     });
+                   }
+                 }
                 handleCloseSheet();
                 resolve();
-              } catch (error) {
-                reject(error);
+               } catch (error) {
+                 appAlert('Update failed', error instanceof Error ? error.message : 'Could not update power pick.');
+                 resolve();
               } finally {
                 setUpdatingLine(false);
               }
@@ -359,7 +374,7 @@ export function EmployeeOrderGroupDetail({
         ]);
       });
     },
-    [handleCloseSheet, onUpdateLine, selectedLine, selectedLineOrders]
+    [getAuthHeaders, handleCloseSheet, onUpdateLine, selectedLine, selectedLineOrders]
   );
 
   const [updatingTracking, setUpdatingTracking] = useState(false);

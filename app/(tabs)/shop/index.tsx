@@ -4,12 +4,12 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CatalogSearchBar } from '@/components/catalog-search-bar';
 import { ShopCategoryCard } from '@/components/shop-category-card';
 import type { BrandColorScheme } from '@/constants/brand-colors';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { useTopContentInset } from '@/hooks/use-top-content-inset';
 import { useBrandColors, useResolvedColorScheme } from '@/lib/theme-provider';
 import { useCart } from '@/lib/cart';
 import {
@@ -30,6 +30,7 @@ export default function ShopScreen() {
   const colors = useBrandColors();
   const colorScheme = useResolvedColorScheme();
   const styles = useThemedStyles(createStyles);
+  const topInset = useTopContentInset();
   const router = useRouter();
   const { items: cartItems } = useCart();
   const { mode: orderMode, setMode } = useOrderMode();
@@ -90,7 +91,7 @@ export default function ShopScreen() {
 
   return (
     <View style={styles.container}>
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <View style={[styles.safeArea, { paddingTop: topInset }]}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -115,12 +116,6 @@ export default function ShopScreen() {
         <View style={styles.searchWrap}>
           <CatalogSearchBar />
         </View>
-
-        <Pressable
-          style={[styles.iconButton, { alignSelf: 'stretch', marginBottom: 16 }]}
-          onPress={() => router.push('/shop/catalog')}>
-          <Text style={{ color: colors.primary, fontWeight: '700' }}>Shop catalog stock →</Text>
-        </Pressable>
 
         <View style={styles.sectionHeader}>
           <View>
@@ -162,7 +157,7 @@ export default function ShopScreen() {
           })}
         </View>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </View>
   );
 }

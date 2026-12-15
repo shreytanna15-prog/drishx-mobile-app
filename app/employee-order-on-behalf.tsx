@@ -21,7 +21,8 @@ import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { useAuth } from '@/lib/auth';
 import { fetchCustomerCompanies, type CustomerCompany } from '@/lib/customers-api';
 import { formatLensProductCardTitle, formatSphCylSlash } from '@/lib/lens-display';
-import { fetchLensesPage, mapApiLens } from '@/lib/lenses-api';
+import { fetchCatalogPowers } from '@/lib/catalog-stock-api';
+import { catalogFamilyForFilter, catalogPowerToLensItem } from '@/lib/catalog-power-lens';
 import { LENS_PRICE_PER_PAIR_LABEL, lineTotalForPieceQuantity } from '@/lib/lens-pricing';
 import { consumePendingOnBehalfSelection } from '@/lib/on-behalf-selection';
 import {
@@ -44,7 +45,7 @@ const CUSTOM_ORDER_OPTIONS = [
   {
     id: 'catalog',
     label: 'Catalog stock',
-    description: 'Order by variant + power (live / non-live)',
+    description: 'Order by catalog variant + power (LIVE)',
     path: '/shop/on-behalf-catalog' as const,
   },
   {
@@ -193,14 +194,15 @@ export default function EmployeeOrderOnBehalfScreen() {
     const requestId = ++productsRequestIdRef.current;
 
     try {
-      const data = await fetchLensesPage({
+      const data = await fetchCatalogPowers({
         page,
-        type: activeFilter,
-        search: debouncedProductSearch,
+        family: catalogFamilyForFilter(activeFilter),
+        q: debouncedProductSearch,
+        limit: 20,
       });
       if (requestId !== productsRequestIdRef.current) return;
 
-      const mapped = data.items.map(mapApiLens);
+      const mapped = data.items.map(catalogPowerToLensItem).filter((item): item is LensItem => item !== null);
       setProducts((current) => {
         const merged = replace ? mapped : [...current, ...mapped];
         const deduped = new Map<string, LensItem>();
@@ -209,7 +211,7 @@ export default function EmployeeOrderOnBehalfScreen() {
         }
         return [...deduped.values()];
       });
-      setTotalProducts(data.total);
+      setTotalProducts(data.total ?? 0);
       hasMoreProductsRef.current = data.hasMore;
       setHasMoreProducts(data.hasMore);
       productsPageRef.current = data.page;
@@ -279,6 +281,19 @@ export default function EmployeeOrderOnBehalfScreen() {
     );
   }
 
+  function addCatalogLine(lens: LensItem) {
+    if (!lens.lensProductPowerId) return;
+    setSelectedLines((current) => {
+      const existing = current.find((line) => line.lens.lensProductPowerId === lens.lensProductPowerId);
+      if (existing) {
+        return current.map((line) =>
+          line === existing ? { ...line, quantity: line.quantity + 1 } : line
+        );
+      }
+      return [...current, { lens, quantity: 1 }];
+    });
+  }
+
   async function placeOrderOnBehalf() {
     if (!selectedCustomerId) {
       appAlert('Select customer', 'Please select a customer first.');
@@ -286,6 +301,10 @@ export default function EmployeeOrderOnBehalfScreen() {
     }
     if (selectedLines.length === 0) {
       appAlert('Select products', 'Please add at least one product.');
+      return;
+    }
+    if (selectedLines.some((line) => !line.lens.lensProductPowerId)) {
+      appAlert('Choose catalog powers', 'Remove the older lens selection and choose its power from the current catalog.');
       return;
     }
     if (orderNotes.trim().length > ORDER_NOTES_MAX_LENGTH) {
@@ -531,15 +550,9 @@ export default function EmployeeOrderOnBehalfScreen() {
             renderItem={({ item: lens }) => (
               <Pressable
                 style={styles.shopCard}
-                onPress={() =>
-                  router.push({
-                    pathname: '/shop/lens-product',
-                    params: {
-                      payload: encodeURIComponent(JSON.stringify(lens)),
-                      mode: 'on-behalf-select',
-                    },
-                  })
-                }>
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${formatLensLabel(lens)} to order`}
+                onPress={() => addCatalogLine(lens)}>
                 <View style={styles.shopCardTop}>
                   <Text style={styles.shopCardTitle}>
                     {formatLensProductCardTitle(lens).toUpperCase()} {formatSphCylSlash(lens)}
@@ -552,6 +565,7 @@ export default function EmployeeOrderOnBehalfScreen() {
                     {lens.item.toUpperCase()}
                   </Text>
                 )}
+                <Text style={styles.shopCardItem}>Add power to order</Text>
               </Pressable>
             )}
             onEndReachedThreshold={0.4}

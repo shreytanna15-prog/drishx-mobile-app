@@ -18,23 +18,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { BrandColorScheme } from '@/constants/brand-colors';
 import { LensProductListCard } from '@/components/lens-product-list-card';
+import { fetchCatalogPowers, type CatalogPower } from '@/lib/catalog-stock-api';
+import { catalogPowerToLensItem } from '@/lib/catalog-power-lens';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { useTopContentInset } from '@/hooks/use-top-content-inset';
 import { useBrandColors } from '@/lib/theme-provider';
 import {
   DEFAULT_LENS_SORT,
-  fetchLensesPage,
   LENS_SORT_OPTIONS,
   LOAD_MORE_AT_INDEX,
-  mapApiLens,
   PAGE_SIZE,
   type LensSortOption,
-  type PowerMatchMeta,
 } from '@/lib/lenses-api';
 import { useOrderMode } from '@/lib/order-mode';
-import type { FilterOption, LensItem } from '@/lib/types/lens';
 import {
   parseWholesaleCategory,
-  wholesaleCategoryToFilter,
   type WholesaleCategoryId,
 } from '@/lib/wholesale-navigation';
 
@@ -56,34 +54,6 @@ const CATEGORY_SHORTCUTS: Record<string, WholesaleCategoryId> = {
   singlevision: 'sv',
 };
 
-function typeToFilter(key: 'all' | WholesaleCategoryId): FilterOption {
-  if (key === 'all') return 'All';
-  return wholesaleCategoryToFilter(parseWholesaleCategory(key));
-}
-
-function formatDiopter(value: number): string {
-  if (Math.abs(value) < 1e-9) return '0';
-  return value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-}
-
-function formatPowerMatchLabel(match: PowerMatchMeta): string {
-  const sph = formatDiopter(match.querySph);
-  const cyl =
-    match.queryCyl === null || match.queryCyl === undefined
-      ? '—'
-      : formatDiopter(match.queryCyl);
-  return `${sph}/${cyl}`;
-}
-
-function powerMatchHint(match: PowerMatchMeta): string | null {
-  if (match.mode === 'exact') return null;
-  const label = formatPowerMatchLabel(match);
-  if (match.mode === 'range') {
-    return `No exact ${label} endpoint — showing products whose power range covers it.`;
-  }
-  return `No exact ${label} — showing closest available powers.`;
-}
-
 function syncTypeChipFromQuery(query: string): WholesaleCategoryId | null {
   const normalized = query.trim().toLowerCase().replace(/\s+/g, '');
   return CATEGORY_SHORTCUTS[normalized] ?? null;
@@ -92,6 +62,7 @@ function syncTypeChipFromQuery(query: string): WholesaleCategoryId | null {
 export default function CatalogSearchScreen() {
   const colors = useBrandColors();
   const styles = useThemedStyles(createStyles);
+  const topInset = useTopContentInset();
   const router = useRouter();
   const { setMode } = useOrderMode();
   const params = useLocalSearchParams<{ q?: string }>();
@@ -100,9 +71,8 @@ export default function CatalogSearchScreen() {
   const [typeFilter, setTypeFilter] = useState<'all' | WholesaleCategoryId>(
     () => syncTypeChipFromQuery(urlQuery) ?? 'all'
   );
-  const [lenses, setLenses] = useState<LensItem[]>([]);
+  const [powers, setPowers] = useState<CatalogPower[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [powerMatch, setPowerMatch] = useState<PowerMatchMeta | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -125,7 +95,6 @@ export default function CatalogSearchScreen() {
   typeRef.current = typeFilter;
 
   const sortLabel = LENS_SORT_OPTIONS.find((option) => option.value === sort)?.label ?? 'Sort';
-  const matchHint = powerMatch ? powerMatchHint(powerMatch) : null;
   const hasQuery = debouncedSearch.trim().length > 0;
 
   useFocusEffect(
@@ -188,28 +157,24 @@ export default function CatalogSearchScreen() {
     const currentRequestId = ++requestIdRef.current;
     setError(null);
     try {
-      const data = await fetchLensesPage({
+      const data = await fetchCatalogPowers({
         page: pageToLoad,
-        type: typeToFilter(typeForRequest),
-        search: q,
+        family: typeForRequest === 'all' ? undefined : parseWholesaleCategory(typeForRequest),
+        q: shortcutType ? undefined : q,
         sort: sortRef.current,
+        limit: PAGE_SIZE,
       });
 
       if (currentRequestId !== requestIdRef.current) return;
-      const mapped = data.items.map(mapApiLens);
-      setLenses((current) => (replace ? mapped : [...current, ...mapped]));
-      setTotalCount(data.total);
-      if (replace) {
-        setPowerMatch(data.powerMatch ?? null);
-      }
+      setPowers((current) => (replace ? data.items : [...current, ...data.items]));
+      setTotalCount(data.total ?? 0);
       pageRef.current = data.page;
       hasMoreRef.current = data.hasMore;
     } catch {
       if (currentRequestId !== requestIdRef.current) return;
       if (pageToLoad === 1) {
-        setLenses([]);
+        setPowers([]);
         setTotalCount(0);
-        setPowerMatch(null);
       }
       setError('Unable to load search results.');
     } finally {
@@ -235,9 +200,9 @@ export default function CatalogSearchScreen() {
   }, [isRefreshing, loadPage]);
 
   const loadNextPageRef = useRef(loadNextPage);
-  const lensesLengthRef = useRef(0);
+  const powersLengthRef = useRef(0);
   loadNextPageRef.current = loadNextPage;
-  lensesLengthRef.current = lenses.length;
+  powersLengthRef.current = powers.length;
 
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const maxIndex = viewableItems.reduce((max, entry) => {
@@ -246,7 +211,7 @@ export default function CatalogSearchScreen() {
     }, -1);
     const triggerIndex = Math.max(
       LOAD_MORE_AT_INDEX - 1,
-      lensesLengthRef.current - (PAGE_SIZE - LOAD_MORE_AT_INDEX)
+      powersLengthRef.current - (PAGE_SIZE - LOAD_MORE_AT_INDEX)
     );
     if (maxIndex >= triggerIndex) {
       loadNextPageRef.current();
@@ -257,7 +222,7 @@ export default function CatalogSearchScreen() {
 
   return (
     <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={[styles.safe, { paddingTop: topInset }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
             <MaterialIcons name="arrow-back" size={22} color={colors.primary} />
@@ -318,7 +283,7 @@ export default function CatalogSearchScreen() {
             <ActivityIndicator size="large" color={colors.primary} />
             <Text style={styles.stateText}>Searching…</Text>
           </View>
-        ) : error && lenses.length === 0 ? (
+        ) : error && powers.length === 0 ? (
           <View style={styles.centeredState}>
             <MaterialIcons name="cloud-off" size={32} color={colors.danger} />
             <Text style={styles.errorText}>{error}</Text>
@@ -333,10 +298,9 @@ export default function CatalogSearchScreen() {
                 {totalCount} result{totalCount === 1 ? '' : 's'}
                 {hasQuery ? ` for "${debouncedSearch}"` : ''}
               </Text>
-              {matchHint ? <Text style={styles.powerMatchHint}>{matchHint}</Text> : null}
             </View>
             <FlatList
-              data={lenses}
+              data={powers}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
@@ -345,19 +309,21 @@ export default function CatalogSearchScreen() {
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={viewabilityConfig}
               ItemSeparatorComponent={() => <View style={styles.separator} />}
-              renderItem={({ item }) => (
-                <LensProductListCard
-                  item={item}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/shop/lens-product',
+              renderItem={({ item }) => {
+                const lens = catalogPowerToLensItem(item);
+                return lens ? (
+                  <LensProductListCard
+                    item={lens}
+                    onPress={() => router.push({
+                      pathname: '/shop/storefront-product',
                       params: {
-                        payload: encodeURIComponent(JSON.stringify(item)),
+                        productId: item.productId,
+                        category: item.familyCode === 'KT' ? 'kt' : item.familyCode === 'V2' ? 'v2' : 'sv',
                       },
-                    })
-                  }
-                />
-              )}
+                    } as never)}
+                  />
+                ) : null;
+              }}
               ListFooterComponent={
                 loadingMore ? (
                   <View style={styles.footerLoader}>
@@ -383,7 +349,7 @@ export default function CatalogSearchScreen() {
             />
           </>
         )}
-      </SafeAreaView>
+      </View>
 
       <Modal visible={sortOpen} animationType="slide" onRequestClose={() => setSortOpen(false)}>
         <SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>

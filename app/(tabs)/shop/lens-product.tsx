@@ -4,7 +4,6 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { RelatedLensCard } from '@/components/related-lens-card';
@@ -12,6 +11,7 @@ import { CategoryLensBleed } from '@/components/shop-category-card';
 import { PRESCRIPTION_PICKER_HEIGHT, PrescriptionWheelPicker } from '@/components/prescription-wheel-picker';
 import type { BrandColorScheme } from '@/constants/brand-colors';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { useTopContentInset } from '@/hooks/use-top-content-inset';
 import { useBrandColors, useResolvedColorScheme } from '@/lib/theme-provider';
 import { catalogImageSourceForLensType } from '@/lib/catalog-images-api';
 import { useCart } from '@/lib/cart';
@@ -75,6 +75,7 @@ export default function LensProductScreen() {
   const colors = useBrandColors();
   const colorScheme = useResolvedColorScheme();
   const styles = useThemedStyles(createStyles);
+  const topInset = useTopContentInset();
   const router = useRouter();
   const params = useLocalSearchParams<{ payload?: string; mode?: string }>();
   const { addToCart, updateQuantity, items: cartItems } = useCart();
@@ -85,6 +86,7 @@ export default function LensProductScreen() {
   const isOnBehalfSelectMode = params.mode === 'on-behalf-select';
   const isStockSelectMode = params.mode === 'stock-select';
   const isSelectMode = isOnBehalfSelectMode || isStockSelectMode;
+  const redirectToCatalog = !isSelectMode && !isWholesale && !isWhiteCatalogProduct;
   const lensType = item?.lensType ?? 'Progressive';
   const showAdd = lensType !== 'Single Vision';
   const showProgressiveEye = lensType === 'Progressive' && !isWholesale;
@@ -122,6 +124,12 @@ export default function LensProductScreen() {
   const [quantity, setQuantity] = useState(() => String(getDefaultDisplayQuantity(orderMode)));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!redirectToCatalog) return;
+    const query = item?.item?.trim() || item?.brand?.trim() || item?.lensType || 'sv';
+    router.replace({ pathname: '/shop/search', params: { q: query } } as never);
+  }, [redirectToCatalog, item?.item, item?.brand, item?.lensType, router]);
 
   const bothEyesSelected =
     showProgressiveEye && progressivePairQuantityRequired(selectedEye);
@@ -188,7 +196,7 @@ export default function LensProductScreen() {
   }, [bothEyesSelected, quantity]);
 
   useEffect(() => {
-    if (!item?.id || !item.lensType || isWhiteCatalogProduct) {
+    if (!item?.id || !item.lensType || isWhiteCatalogProduct || redirectToCatalog) {
       setRelatedLenses([]);
       return;
     }
@@ -224,7 +232,7 @@ export default function LensProductScreen() {
     return () => {
       cancelled = true;
     };
-  }, [item?.id, item?.lensType, item?.sph, item?.cyl]);
+  }, [item?.id, item?.lensType, item?.sph, item?.cyl, redirectToCatalog, isWhiteCatalogProduct]);
 
   function openRelatedLens(related: LensItem) {
     router.push({
@@ -281,10 +289,21 @@ export default function LensProductScreen() {
     );
   }, [cartLinesForSelection, piecesPerEye, formQuantityText]);
 
+  if (redirectToCatalog) {
+    return (
+      <View style={styles.container}>
+        <View style={[styles.safeArea, { paddingTop: topInset }]}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.errorText}>Opening the current catalog…</Text>
+        </View>
+      </View>
+    );
+  }
+
   if (!item) {
     return (
       <View style={styles.container}>
-        <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={[styles.safeArea, { paddingTop: topInset }]}>
           <View style={styles.headerRow}>
             <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
               <MaterialIcons name="arrow-back" size={22} color={colors.primary} />
@@ -295,7 +314,7 @@ export default function LensProductScreen() {
           <View style={styles.emptyWrap}>
             <Text style={styles.errorText}>Unable to load product details.</Text>
           </View>
-        </SafeAreaView>
+        </View>
       </View>
     );
   }
@@ -522,7 +541,7 @@ export default function LensProductScreen() {
 
   return (
     <View style={styles.container}>
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <View style={[styles.safeArea, { paddingTop: topInset }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
             <MaterialIcons name="arrow-back" size={22} color={colors.primary} />
@@ -748,7 +767,7 @@ export default function LensProductScreen() {
             </View>
           ) : null}
         </KeyboardAwareScroll>
-      </SafeAreaView>
+      </View>
     </View>
   );
 }
