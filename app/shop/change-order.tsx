@@ -41,11 +41,11 @@ export default function ChangeCatalogOrderScreen() {
             <Text style={{ color: colors.text }}>Current quantity: {order.quantity}</Text>
             <Text style={{ color: colors.text }}>Requested quantity</Text>
             <TextInput style={[styles.input, { color: colors.text, borderColor: colors.primary }]} keyboardType="number-pad" value={quantity} onChangeText={setQuantity} />
-            <TextInput style={[styles.input, { color: colors.text, borderColor: colors.primary }]} placeholder="Search replacement SKU (optional)" placeholderTextColor={colors.textMuted} value={powerSearch} onChangeText={setPowerSearch} />
+            <TextInput style={[styles.input, { color: colors.text, borderColor: colors.primary }]} placeholder="Search replacement power (optional)" placeholderTextColor={colors.textMuted} value={powerSearch} onChangeText={setPowerSearch} />
             <Pressable onPress={() => setQ(powerSearch.trim())}><Text style={{ color: colors.primary }}>Search powers</Text></Pressable>
             <Pressable onPress={() => setSelectedPower('')}><Text style={{ color: colors.text }}>{selectedPower ? '○' : '●'} Keep current power</Text></Pressable>
             {powers?.items.map((power) => (
-              <Pressable key={power.id} onPress={() => setSelectedPower(power.id)}><Text style={{ color: colors.text }}>{selectedPower === power.id ? '●' : '○'} {power.skuCode} · {power.sph.toFixed(2)}/{power.cyl.toFixed(2)}</Text></Pressable>
+              <Pressable key={power.id} onPress={() => setSelectedPower(power.id)}><Text style={{ color: colors.text }}>{selectedPower === power.id ? '●' : '○'} {power.name} · {power.sph.toFixed(2)}/{power.cyl.toFixed(2)}</Text></Pressable>
             ))}
             <Text style={{ color: colors.text }}>Reason</Text>
             <TextInput style={[styles.input, { color: colors.text, borderColor: colors.primary }]} value={reason} onChangeText={setReason} maxLength={500} />
@@ -63,7 +63,7 @@ export default function ChangeCatalogOrderScreen() {
           </View>
         ))}
         {changes?.items.some((change) => change.status === 'APPROVED') ? (
-          <Pressable onPress={() => router.push('/shop/catalog')}><Text style={{ color: colors.primary }}>Shop a new catalog order →</Text></Pressable>
+          <Pressable onPress={() => router.push('/(tabs)/shop')}><Text style={{ color: colors.primary }}>Shop a new order →</Text></Pressable>
         ) : null}
       </ScrollView>
     </SafeAreaView>

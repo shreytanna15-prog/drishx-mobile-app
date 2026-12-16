@@ -1,25 +1,27 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { CoatingDot } from '@/components/coating-dot';
+import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { CategoryLensBleed } from '@/components/shop-category-card';
 import type { BrandColorScheme } from '@/constants/brand-colors';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { useTopContentInset } from '@/hooks/use-top-content-inset';
 import { appAlert } from '@/lib/app-alert';
 import { useCart } from '@/lib/cart';
-import { buildCartLineId } from '@/lib/cart-utils';
+import { buildCartLineId, sanitizePairQuantityInput } from '@/lib/cart-utils';
 import { catalogImageSourceForLensType } from '@/lib/catalog-images-api';
 import { fetchCatalogPowers, type CatalogPower } from '@/lib/catalog-stock-api';
 import { catalogPowerToShopProduct } from '@/lib/catalog-power-lens';
+import { LENS_PRICE_PER_PAIR_LABEL } from '@/lib/lens-pricing';
 import { useBrandColors, useResolvedColorScheme } from '@/lib/theme-provider';
 import { fetchStorefrontProducts, type StorefrontShopProduct } from '@/lib/lenses-api';
 import { useGetCatalogPowers } from '@/lib/modules/catalog-stock/query/use-get-catalog-powers';
@@ -147,199 +149,293 @@ export default function StorefrontProductBuyScreen() {
     }
   }
 
+  const header = (
+    <View style={styles.headerRow}>
+      <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <MaterialIcons name="arrow-back" size={22} color={colors.primary} />
+      </Pressable>
+      <Text style={styles.headerTitle}>Lens details</Text>
+      <View style={styles.backBtn} />
+    </View>
+  );
+
   if (loadingProduct && productId) {
     return (
-      <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: topInset }]}>
-        <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+      <View style={styles.container}>
+        <View style={[styles.safeArea, { paddingTop: topInset }]}>
+          {header}
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+        </View>
       </View>
     );
   }
 
   if (!product || loadProductError) {
     return (
-      <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: topInset }]}>
-        <Pressable onPress={() => router.back()} style={styles.backPad}>
-          <Text style={{ color: colors.primary }}>← Back</Text>
-        </Pressable>
-        <Text style={[styles.title, { color: colors.text, paddingHorizontal: 16 }]}>
-          {loadProductError ?? (!productId ? 'Missing product.' : 'Unavailable')}
-        </Text>
+      <View style={styles.container}>
+        <View style={[styles.safeArea, { paddingTop: topInset }]}>
+          {header}
+          <View style={styles.emptyWrap}>
+            <Text style={styles.errorText}>
+              {loadProductError ?? (!productId ? 'Missing product.' : 'Unable to load product details.')}
+            </Text>
+          </View>
+        </View>
       </View>
     );
   }
 
   if (!isStorefrontCutoverFamily(product.familyCode)) {
     return (
-      <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: topInset }]}>
-        <Pressable onPress={() => router.back()} style={styles.backPad}>
-          <Text style={{ color: colors.primary }}>← Back</Text>
-        </Pressable>
-        <Text style={{ color: colors.textMuted, marginTop: 12, paddingHorizontal: 16 }}>
-          This product is not available for online purchase here yet.
-        </Text>
+      <View style={styles.container}>
+        <View style={[styles.safeArea, { paddingTop: topInset }]}>
+          {header}
+          <View style={styles.emptyWrap}>
+            <Text style={styles.errorText}>
+              This product is not available for online purchase here yet.
+            </Text>
+          </View>
+        </View>
       </View>
     );
   }
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: topInset }]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={() => router.back()}>
-          <Text style={{ color: colors.primary }}>← Products</Text>
-        </Pressable>
-
-        <View style={[styles.card, { borderColor: colors.cardBorder }]}>
-          <View style={styles.summaryRow}>
-            {imageSource ? <CategoryLensBleed source={imageSource} size={88} /> : null}
-            <View style={styles.summaryText}>
-              <Text style={[styles.title, { color: colors.text }]}>{product.name}</Text>
-              {coating ? (
-                <View style={styles.coatingRow}>
-                  <CoatingDot coating={coating} size={6} />
-                  <Text style={{ color: colors.text, fontWeight: '600' }}>{coating}</Text>
+    <View style={styles.container}>
+      <View style={[styles.safeArea, { paddingTop: topInset }]}>
+        {header}
+        <KeyboardAwareScroll contentContainerStyle={styles.content}>
+          <View style={styles.summaryCard}>
+            <View style={styles.summaryRow}>
+              {imageSource ? (
+                <View style={styles.summaryImageWrap}>
+                  <CategoryLensBleed source={imageSource} size={72} />
                 </View>
               ) : null}
-              <Text style={{ color: colors.textMuted }}>{product.familyName}</Text>
+              <View style={styles.summaryText}>
+                <Text style={styles.summaryBrand}>{product.name}</Text>
+                {coating ? (
+                  <View style={styles.coatingRow}>
+                    <CoatingDot coating={coating} size={6} />
+                    <Text style={styles.summaryMeta}>{coating}</Text>
+                  </View>
+                ) : null}
+                <Text style={styles.summaryType}>{product.familyName}</Text>
+              </View>
             </View>
           </View>
-        </View>
 
-        <View style={styles.row}>
-          <TextInput
-            style={[styles.input, { color: colors.text, borderColor: colors.primary }]}
-            placeholder="Filter powers"
-            placeholderTextColor={colors.textMuted}
-            value={powerSearch}
-            onChangeText={setPowerSearch}
-          />
-          <Pressable
-            style={[styles.button, { backgroundColor: colors.primary }]}
-            onPress={() => {
-              setPage(1);
-              setSelectedPowerId('');
-              setPowerQuery(powerSearch.trim());
-            }}
-          >
-            <Text style={styles.buttonText}>Apply</Text>
-          </Pressable>
-        </View>
-
-        {loading ? <ActivityIndicator color={colors.primary} /> : null}
-        {powersError ? (
-          <Pressable onPress={() => void refetch()}>
-            <Text style={{ color: colors.text }}>Could not load powers. Tap to retry.</Text>
-          </Pressable>
-        ) : null}
-
-        {data?.items.map((power) => (
-          <Pressable
-            key={power.id}
-            onPress={() => setSelectedPowerId(power.id)}
-            style={[
-              styles.card,
-              {
-                borderColor: selectedPowerId === power.id ? colors.primary : colors.cardBorder,
-              },
-            ]}
-          >
-            <Text style={{ color: colors.text, fontWeight: '700' }}>
-              {formatCatalogPowerLabel(power)}
-            </Text>
-            <Text style={{ color: colors.textMuted }}>
-              ₹{power.price.toFixed(2)} per pair · {power.available} available
-            </Text>
-          </Pressable>
-        ))}
-
-        {data && data.items.length === 0 && !loading ? (
-          <Text style={{ color: colors.textMuted }}>
-            {powerQuery.trim()
-              ? 'No in-stock powers match that filter. Clear the filter or try another power.'
-              : 'Nothing in stock for this product right now. Try another product, or check back after restock.'}
-          </Text>
-        ) : null}
-
-        {data && (data.total ?? 0) > (data.limit ?? 0) ? (
-          <View style={styles.row}>
-            <Pressable
-              disabled={page <= 1}
-              onPress={() => {
-                setPage((value) => value - 1);
-                setSelectedPowerId('');
-              }}
-            >
-              <Text style={{ color: colors.primary }}>Previous</Text>
-            </Pressable>
-            <Text style={{ color: colors.text }}>
-              Page {page} /{" "}
-              {Math.max(
-                1,
-                Math.ceil((data.total ?? 0) / Math.max(1, data.limit ?? 1))
-              )}
-            </Text>
-            <Pressable
-              disabled={!data.hasMore}
-              onPress={() => {
-                setPage((value) => value + 1);
-                setSelectedPowerId('');
-              }}
-            >
-              <Text style={{ color: colors.primary }}>Next</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {selectedPower ? (
-          <View style={[styles.card, { borderColor: colors.primary }]}>
-            <Text style={{ color: colors.text }}>Quantity (pairs)</Text>
+          <Text style={styles.sectionTitle}>Select power</Text>
+          <View style={styles.filterRow}>
             <TextInput
-              style={[styles.input, { color: colors.text, borderColor: colors.primary }]}
-              keyboardType="number-pad"
-              value={quantityInput}
-              onChangeText={setQuantityInput}
+              style={styles.input}
+              placeholder="Filter powers"
+              placeholderTextColor={colors.textMuted}
+              value={powerSearch}
+              onChangeText={setPowerSearch}
             />
             <Pressable
-              disabled={submitting || selectedPower.available <= 0}
-              style={[
-                styles.button,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: submitting || selectedPower.available <= 0 ? 0.5 : 1,
-                },
-              ]}
-              onPress={() => void handleAddToCart(selectedPower)}
+              style={styles.filterBtn}
+              onPress={() => {
+                setPage(1);
+                setSelectedPowerId('');
+                setPowerQuery(powerSearch.trim());
+              }}
             >
-              <Text style={styles.buttonText}>{submitting ? 'Adding…' : 'Add to cart'}</Text>
+              <Text style={styles.filterBtnText}>Apply</Text>
             </Pressable>
           </View>
-        ) : data && data.items.length > 0 && !loading ? (
-          <Text style={{ color: colors.textMuted }}>
-            Select a power above to add it to your cart.
-          </Text>
-        ) : null}
-      </ScrollView>
+
+          {loading ? <ActivityIndicator color={colors.primary} /> : null}
+          {powersError ? (
+            <Pressable onPress={() => void refetch()}>
+              <Text style={styles.errorText}>Could not load powers. Tap to retry.</Text>
+            </Pressable>
+          ) : null}
+
+          {data?.items.map((power) => {
+            const selected = selectedPowerId === power.id;
+            return (
+              <Pressable
+                key={power.id}
+                onPress={() => setSelectedPowerId(power.id)}
+                style={[styles.powerCard, selected && styles.powerCardSelected]}
+              >
+                <Text style={styles.powerLabel}>{formatCatalogPowerLabel(power)}</Text>
+                <Text style={styles.powerMeta}>
+                  ₹{power.price.toFixed(2)}
+                  {LENS_PRICE_PER_PAIR_LABEL} · {power.available} available
+                </Text>
+              </Pressable>
+            );
+          })}
+
+          {data && data.items.length === 0 && !loading ? (
+            <Text style={styles.hint}>
+              {powerQuery.trim()
+                ? 'No in-stock powers match that filter. Clear the filter or try another power.'
+                : 'Nothing in stock for this product right now. Try another product, or check back after restock.'}
+            </Text>
+          ) : null}
+
+          {data && (data.total ?? 0) > (data.limit ?? 0) ? (
+            <View style={styles.filterRow}>
+              <Pressable
+                disabled={page <= 1}
+                onPress={() => {
+                  setPage((value) => value - 1);
+                  setSelectedPowerId('');
+                }}
+              >
+                <Text style={styles.link}>Previous</Text>
+              </Pressable>
+              <Text style={styles.hint}>
+                Page {page} /{' '}
+                {Math.max(1, Math.ceil((data.total ?? 0) / Math.max(1, data.limit ?? 1)))}
+              </Text>
+              <Pressable
+                disabled={!data.hasMore}
+                onPress={() => {
+                  setPage((value) => value + 1);
+                  setSelectedPowerId('');
+                }}
+              >
+                <Text style={styles.link}>Next</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {selectedPower ? (
+            <View style={styles.qtyCard}>
+              <Text style={styles.sectionTitle}>Quantity (pairs)</Text>
+              <TextInput
+                style={styles.input}
+                keyboardType="number-pad"
+                value={quantityInput}
+                onChangeText={(text) => setQuantityInput(sanitizePairQuantityInput(text))}
+              />
+              <Pressable
+                disabled={submitting || selectedPower.available <= 0}
+                style={[
+                  styles.addBtn,
+                  (submitting || selectedPower.available <= 0) && styles.addBtnDisabled,
+                ]}
+                onPress={() => void handleAddToCart(selectedPower)}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color={colors.primaryText} />
+                ) : (
+                  <MaterialIcons name="add-shopping-cart" size={20} color={colors.primaryText} />
+                )}
+                <Text style={styles.addBtnText}>{submitting ? 'Adding…' : 'Add to cart'}</Text>
+              </Pressable>
+            </View>
+          ) : data && data.items.length > 0 && !loading ? (
+            <Text style={styles.hint}>Select a power above to add it to your cart.</Text>
+          ) : null}
+        </KeyboardAwareScroll>
+      </View>
     </View>
   );
 }
 
 const createStyles = (c: BrandColorScheme) =>
   StyleSheet.create({
-    screen: { flex: 1 },
-    backPad: { paddingHorizontal: 16, paddingTop: 12 },
-    content: { padding: 16, gap: 12, paddingBottom: 80 },
-    title: { fontSize: 22, fontWeight: '800' },
-    card: {
+    container: { flex: 1, backgroundColor: c.background },
+    safeArea: { flex: 1 },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingTop: 6,
+      paddingBottom: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: c.cardBorder,
+    },
+    backBtn: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+    headerTitle: { color: c.text, fontSize: 18, fontWeight: '700' },
+    content: { padding: 16, paddingBottom: 32, gap: 12 },
+    emptyWrap: { padding: 24, alignItems: 'center' },
+    errorText: { color: c.danger, fontSize: 14, fontWeight: '600', textAlign: 'center' },
+    summaryCard: {
+      backgroundColor: c.card,
+      borderRadius: 16,
       borderWidth: 1,
+      borderColor: c.cardBorder,
+      padding: 14,
+      marginBottom: 6,
+    },
+    summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    summaryImageWrap: {
+      flexShrink: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    summaryText: { flex: 1, minWidth: 0, justifyContent: 'center' },
+    summaryBrand: { color: c.text, fontSize: 18, fontWeight: '800', lineHeight: 24 },
+    summaryMeta: { color: c.textMuted, fontSize: 13, fontWeight: '600' },
+    summaryType: { color: c.text, fontSize: 15, marginTop: 6, fontWeight: '600' },
+    coatingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+    sectionTitle: {
+      color: c.label,
+      fontSize: 13,
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      letterSpacing: 0.4,
+    },
+    filterRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    input: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: c.cardBorder,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      color: c.text,
+      backgroundColor: c.card,
+      fontWeight: '600',
+    },
+    filterBtn: {
+      backgroundColor: c.primary,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    filterBtnText: { color: c.primaryText, fontWeight: '700' },
+    powerCard: {
+      borderWidth: 1,
+      borderColor: c.cardBorder,
       backgroundColor: c.card,
       borderRadius: 14,
       padding: 14,
-      gap: 6,
+      gap: 4,
     },
-    summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    summaryText: { flex: 1, gap: 6 },
-    coatingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    input: { borderWidth: 1, borderRadius: 8, padding: 10, flex: 1 },
-    button: { borderRadius: 8, padding: 12, alignItems: 'center' },
-    buttonText: { color: '#fff', fontWeight: '700' },
+    powerCardSelected: { borderColor: c.primary },
+    powerLabel: { color: c.text, fontWeight: '700', fontSize: 15 },
+    powerMeta: { color: c.textMuted, fontWeight: '600', fontSize: 13 },
+    qtyCard: {
+      borderWidth: 1,
+      borderColor: c.primary,
+      backgroundColor: c.card,
+      borderRadius: 14,
+      padding: 14,
+      gap: 10,
+      marginTop: 4,
+    },
+    addBtn: {
+      marginTop: 4,
+      backgroundColor: c.primary,
+      borderRadius: 12,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    addBtnDisabled: { opacity: 0.5 },
+    addBtnText: { color: c.primaryText, fontWeight: '800', fontSize: 16 },
+    hint: { color: c.textMuted, fontSize: 13, fontWeight: '600' },
+    link: { color: c.primary, fontWeight: '700' },
   });
