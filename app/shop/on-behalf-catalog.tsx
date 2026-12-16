@@ -57,7 +57,7 @@ export default function OnBehalfCatalogScreen() {
       <Text style={[styles.title, { color: colors.text }]}>Catalog stock (on behalf)</Text>
       <Text style={{ color: colors.textMuted, marginBottom: 12 }}>For {context.customerLabel}</Text>
       <View style={styles.row}>
-        <TextInput value={search} onChangeText={setSearch} placeholder="Search SKU or name" placeholderTextColor={colors.placeholder}
+        <TextInput value={search} onChangeText={setSearch} placeholder="Search product or power" placeholderTextColor={colors.placeholder}
           style={[styles.input, { color: colors.text, borderColor: colors.cardBorder, backgroundColor: colors.card }]} />
         <Pressable style={[styles.button, { backgroundColor: colors.primary }]} onPress={() => { setPage(1); setQ(search.trim()); setSelectedId(''); }}>
           <Text style={{ color: '#fff', fontWeight: '700' }}>Search</Text>
@@ -69,7 +69,7 @@ export default function OnBehalfCatalogScreen() {
         <Pressable key={item.id} onPress={() => setSelectedId(item.id)}
           style={[styles.card, { borderColor: selectedId === item.id ? colors.primary : colors.cardBorder, backgroundColor: colors.card }]}>
           <Text style={{ color: colors.text, fontWeight: '700' }}>{item.name}</Text>
-          <Text style={{ color: colors.textMuted }}>{item.skuCode} · SPH {item.sph.toFixed(2)} / CYL {item.cyl.toFixed(2)}</Text>
+          <Text style={{ color: colors.textMuted }}>SPH {item.sph.toFixed(2)} / CYL {item.cyl.toFixed(2)}</Text>
           <Text style={{ color: colors.text }}>₹{item.price.toFixed(2)} · {item.available} available</Text>
         </Pressable>
       ))}
@@ -80,7 +80,7 @@ export default function OnBehalfCatalogScreen() {
       </View>
       {selected ? (
         <View style={[styles.card, { borderColor: colors.cardBorder, backgroundColor: colors.card, gap: 10 }]}>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Order {selected.skuCode}</Text>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Order {selected.name}</Text>
           <Text style={{ color: colors.text }}>Quantity</Text>
           <TextInput value={quantity} onChangeText={setQuantity} keyboardType="number-pad"
             style={[styles.input, { color: colors.text, borderColor: colors.cardBorder, backgroundColor: colors.background, flex: 1 }]} />

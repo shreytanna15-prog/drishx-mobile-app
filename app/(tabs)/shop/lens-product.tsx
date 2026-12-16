@@ -86,6 +86,8 @@ export default function LensProductScreen() {
   const isOnBehalfSelectMode = params.mode === 'on-behalf-select';
   const isStockSelectMode = params.mode === 'stock-select';
   const isSelectMode = isOnBehalfSelectMode || isStockSelectMode;
+  // Retail SV/KT/V2 (and any non-white legacy id): never stay on this PDP — storefront buy only.
+  // White-catalog + on-behalf/stock select modes keep the classic picker.
   const redirectToCatalog = !isSelectMode && !isWholesale && !isWhiteCatalogProduct;
   const lensType = item?.lensType ?? 'Progressive';
   const showAdd = lensType !== 'Single Vision';

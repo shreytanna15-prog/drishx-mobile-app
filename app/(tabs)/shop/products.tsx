@@ -560,12 +560,11 @@ export default function ShopProductsScreen() {
                 <LensRow
                   item={item}
                   onPress={() =>
-                    router.push({
-                      pathname: '/shop/lens-product',
-                      params: {
-                        payload: encodeURIComponent(JSON.stringify(item)),
-                      },
-                    })
+                    // Cutover fence: never open legacy lens-product for SV/KT/V2 list rows.
+                    router.replace({
+                      pathname: '/shop/search',
+                      params: { q: item.brand || item.item || category },
+                    } as never)
                   }
                 />
               )}
