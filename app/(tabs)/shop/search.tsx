@@ -170,13 +170,17 @@ export default function CatalogSearchScreen() {
       setTotalCount(data.total ?? 0);
       pageRef.current = data.page;
       hasMoreRef.current = data.hasMore;
-    } catch {
+    } catch (err) {
       if (currentRequestId !== requestIdRef.current) return;
       if (pageToLoad === 1) {
         setPowers([]);
         setTotalCount(0);
       }
-      setError('Unable to load search results.');
+      setError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Unable to load search results.'
+      );
     } finally {
       if (currentRequestId === requestIdRef.current) {
         loadingMoreRef.current = false;
