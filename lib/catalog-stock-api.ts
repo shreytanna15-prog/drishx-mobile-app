@@ -29,8 +29,23 @@ export async function fetchCatalogPowers(params: {
   if (params.sort) query.set('sort', params.sort);
   query.set('page', String(params.page ?? 1));
   query.set('limit', String(params.limit ?? 20));
-  const res = await apiFetch(`${BACKEND_BASE_URL}/api/catalog/powers?${query}`);
-  if (!res.ok) throw new Error('Could not load catalog stock.');
+  let res: Response;
+  try {
+    res = await apiFetch(`${BACKEND_BASE_URL}/api/catalog/powers?${query}`);
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : 'Network request failed';
+    throw new Error(`Cannot reach catalog at ${BACKEND_BASE_URL} (${detail})`);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (res.status === 404) {
+      throw new Error(
+        body.error ||
+          'Catalog search is unavailable on this backend. Point the app at a current DrishX API (or redeploy).'
+      );
+    }
+    throw new Error(body.error || `Could not load catalog stock (${res.status}).`);
+  }
   return res.json() as Promise<Paginated<CatalogPower>>;
 }
 
