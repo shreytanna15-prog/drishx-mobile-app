@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { CoatingDot } from '@/components/coating-dot';
+import { GroupedPowerPicker } from '@/components/grouped-power-picker';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { CategoryLensBleed } from '@/components/shop-category-card';
 import type { BrandColorScheme } from '@/constants/brand-colors';
@@ -25,6 +26,7 @@ import { LENS_PRICE_PER_PAIR_LABEL } from '@/lib/lens-pricing';
 import { useBrandColors, useResolvedColorScheme } from '@/lib/theme-provider';
 import { fetchStorefrontProducts, type StorefrontShopProduct } from '@/lib/lenses-api';
 import { useGetCatalogPowers } from '@/lib/modules/catalog-stock/query/use-get-catalog-powers';
+import { useGetProductPowerPicker } from '@/lib/modules/product-sku-group/query/use-get-product-power-picker';
 import {
   catalogPowerToLensItem,
   formatCatalogPowerLabel,
@@ -64,6 +66,16 @@ export default function StorefrontProductBuyScreen() {
   const [quantityInput, setQuantityInput] = useState('1');
   const [submitting, setSubmitting] = useState(false);
 
+  const cutoverReady =
+    Boolean(productId) &&
+    Boolean(product) &&
+    isStorefrontCutoverFamily(product?.familyCode);
+  const { data: picker, loading: pickerLoading } = useGetProductPowerPicker(
+    productId,
+    cutoverReady
+  );
+  const groupedMode = picker?.mode === 'grouped';
+
   // Use route productId immediately — waiting on `product` caused an unscoped
   // /api/catalog/powers fetch (all priced leaves) before the product loaded.
   const { data, loading, error: powersError, refetch } = useGetCatalogPowers({
@@ -71,7 +83,7 @@ export default function StorefrontProductBuyScreen() {
     q: powerQuery.trim() || undefined,
     page,
     limit: 20,
-    enabled: Boolean(productId),
+    enabled: Boolean(productId) && !groupedMode && !pickerLoading,
   });
 
   const selectedPower = data?.items.find((row) => row.id === selectedPowerId);
@@ -225,6 +237,35 @@ export default function StorefrontProductBuyScreen() {
             </View>
           </View>
 
+          {pickerLoading ? <ActivityIndicator color={colors.primary} /> : null}
+
+          {groupedMode && picker?.mode === 'grouped' ? (
+            <GroupedPowerPicker
+              product={product}
+              picker={picker}
+              onAddResolved={async (power, qtyPairs) => {
+                const lensItem = catalogPowerToLensItem(power, product);
+                const lineId = buildCartLineId({
+                  id: lensItem.id,
+                  sph: lensItem.sph,
+                  cyl: lensItem.cyl,
+                  add: lensItem.add,
+                  axis: lensItem.axis,
+                  eye: lensItem.eye,
+                });
+                const existing = cartItems.find((entry) => entry.cartLineId === lineId);
+                if (existing) {
+                  await updateQuantity(lineId, qtyPairs);
+                } else {
+                  await addToCart(lensItem, qtyPairs);
+                }
+                router.push('/(tabs)/cart');
+              }}
+            />
+          ) : null}
+
+          {!groupedMode && !pickerLoading ? (
+            <>
           <Text style={styles.sectionTitle}>Select power</Text>
           <View style={styles.filterRow}>
             <TextInput
@@ -332,6 +373,8 @@ export default function StorefrontProductBuyScreen() {
             </View>
           ) : data && data.items.length > 0 && !loading ? (
             <Text style={styles.hint}>Select a power above to add it to your cart.</Text>
+          ) : null}
+            </>
           ) : null}
         </KeyboardAwareScroll>
       </View>
