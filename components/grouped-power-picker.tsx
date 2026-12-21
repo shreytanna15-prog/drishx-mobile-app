@@ -61,12 +61,15 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
   const colors = useBrandColors();
   const styles = useThemedStyles(createStyles);
   const axes = picker.group.axes;
-  const [axis, setAxis] = useState<number | null>(axes[0] ?? null);
+  // Auto-select only when there is exactly one axis (plan B5).
+  const [axis, setAxis] = useState<number | null>(axes.length === 1 ? axes[0]! : null);
+  const needsAxisChoice = axes.length > 1 && axis === null;
 
   const allowedMap = useMemo(() => {
+    if (needsAxisChoice) return {};
     if (axis == null) return picker.allowedCylBySph;
     return picker.allowedCylBySphByAxis[String(axis)] ?? picker.allowedCylBySph;
-  }, [picker, axis]);
+  }, [picker, axis, needsAxisChoice]);
 
   const sphOptions = picker.sphValues.filter(
     (sph) => (allowedMap[sph.toFixed(2)] ?? []).length > 0
@@ -74,6 +77,7 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
   const [sph, setSph] = useState(sphOptions[0] ?? picker.sphValues[0] ?? 0);
   const cylOptions = allowedMap[sph.toFixed(2)] ?? [];
   const [cyl, setCyl] = useState(cylOptions[0] ?? 0);
+  const [snapNotice, setSnapNotice] = useState(false);
   const [quantityInput, setQuantityInput] = useState('1');
   const [available, setAvailable] = useState<number | null>(null);
   const [resolving, setResolving] = useState(false);
@@ -81,7 +85,10 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
 
   useEffect(() => {
     const legal = allowedMap[sph.toFixed(2)] ?? [];
-    setCyl((prev) => snapCylForSph(prev, legal));
+    const next = snapCylForSph(cyl, legal);
+    setSnapNotice(legal.length > 0 && next !== cyl);
+    setCyl(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snap only on SPH/axis change
   }, [sph, axis, allowedMap]);
 
   useEffect(() => {
@@ -130,11 +137,15 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
         appAlert('Not enough stock', `Only ${res.available} pair(s) available.`);
         return;
       }
+      if (!res.lensProductPowerId) {
+        appAlert('Not available', 'This power is not stocked yet. Please pick another.');
+        return;
+      }
       const power: CatalogPower = {
         id: res.lensProductPowerId,
         productId: product.productId,
         variantId: res.variantId,
-        skuCode: res.skuCode,
+        skuCode: '',
         name: res.name,
         family: product.familyName,
         familyCode: product.familyCode,
@@ -144,8 +155,8 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
         sph: res.sph,
         cyl: res.cyl,
         axis: res.axis,
-        addition: null,
-        eye: null,
+        addition: res.addition,
+        eye: res.eye,
         price: res.sellingPrice,
         available: res.available,
       };
@@ -192,7 +203,9 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
 
       <Text style={styles.label}>SPH</Text>
       {sphOptions.length === 0 ? (
-        <Text style={styles.hint}>No powers in this band.</Text>
+        <Text style={styles.hint}>
+          {needsAxisChoice ? 'Choose an axis to see powers.' : 'No powers in this band.'}
+        </Text>
       ) : (
         <PowerChipRow options={sphOptions} value={sph} onChange={setSph} />
       )}
@@ -200,10 +213,16 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
       <Text style={styles.label}>CYL</Text>
       {cylOptions.length === 0 ? (
         <Text style={styles.hint}>No CYL for this SPH.</Text>
+      ) : cylOptions.length === 1 && cylOptions[0] === 0 ? (
+        <View style={[styles.chip, styles.chipDisabled]}>
+          <Text style={[styles.chipText, styles.chipTextDisabled]}>CYL 0.00 (only option)</Text>
+        </View>
       ) : (
         <PowerChipRow options={cylOptions} value={cyl} onChange={setCyl} />
       )}
-      <Text style={styles.hint}>Higher SPH may reduce available CYL.</Text>
+      <Text style={styles.hint}>
+        {snapNotice ? 'CYL adjusted to the closest available power.' : 'Higher SPH may reduce available CYL.'}
+      </Text>
 
       <Text style={styles.meta}>
         {resolving
@@ -272,6 +291,8 @@ const createStyles = (c: BrandColorScheme) =>
     },
     chipText: { fontSize: 13, fontWeight: '600', color: c.text },
     chipTextSelected: { color: c.primary },
+    chipDisabled: { borderStyle: 'dashed', opacity: 0.6 },
+    chipTextDisabled: { color: c.textMuted },
     meta: { fontSize: 13, color: c.text, marginTop: 4 },
     input: {
       borderRadius: 12,
