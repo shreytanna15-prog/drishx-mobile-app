@@ -252,6 +252,7 @@ export default function PurchaseStockScreen() {
         limit: 50,
         type: lensFilter,
         search: lensSearch,
+        scope: 'staff',
       });
       setLenses(data.items.map(mapApiLens));
     } catch {
@@ -527,6 +528,7 @@ export default function PurchaseStockScreen() {
                   items: pendingLines.map((line) => ({
                     lensType: toApiLensType(line.lens.lensType ?? 'Single Vision'),
                     lensId: line.lens.id,
+                    lensProductPowerId: line.lens.lensProductPowerId ?? undefined,
                     quantityAdded: line.quantityAdded,
                     amount: line.amount,
                     costPrice: line.costPrice,

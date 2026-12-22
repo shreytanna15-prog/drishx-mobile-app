@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /** Production/preview default when env is missing at bundle time (must not crash launch). */
 export const FALLBACK_BACKEND_BASE_URL =
-  'https://drishx-admin-and-backend.vercel.app';
+  'https://drishx-admin-backend.vercel.app';
 
 const backendUrlSchema = z
   .string()

@@ -114,6 +114,7 @@ export default function InventoryScreen() {
         page: pageToLoad,
         type: filter,
         search,
+        scope: 'staff',
       });
 
       if (currentRequestId !== requestIdRef.current) {
