@@ -101,7 +101,7 @@ export function ReplacementPowerFields({ order, enabled, value, onChange }: Prop
 
     void (async () => {
       try {
-        const siblings = await fetchProductSiblings(order.lensId!, lensType);
+        const siblings = await fetchProductSiblings(order.lensId!, lensType, order.id);
         if (cancelled) return;
         const lens =
           siblings.find((item) => item.id === order.lensId) ?? siblings[0] ?? null;

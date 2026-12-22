@@ -1,5 +1,12 @@
 import { BACKEND_BASE_URL } from '@/lib/api-config';
 import {
+  fetchCatalogFacets,
+  fetchCatalogPowersPage,
+  fetchRelatedCatalogLenses,
+  fetchReplacementRange,
+  type CatalogScope,
+} from '@/lib/catalog-powers-api';
+import {
   DEFAULT_LENS_SORT,
   isCustomLensSort,
   paginateItems,
@@ -48,6 +55,8 @@ export type LensesPageResponse = {
     index?: number | null;
     selectableRange?: SelectableRange | null;
     imageUrl?: string | null;
+    /** Catalog stock leaf when the list comes from catalog powers. */
+    lensProductPowerId?: string | null;
   }>;
   total: number;
   page: number;
@@ -108,6 +117,7 @@ export function mapApiLens(item: LensesPageResponse['items'][number]): LensItem 
     index: item.index ?? null,
     selectableRange: item.selectableRange ?? null,
     imageUrl: item.imageUrl ?? null,
+    lensProductPowerId: item.lensProductPowerId ?? null,
   };
 }
 
@@ -162,25 +172,12 @@ function mapStorefrontCardItems(
 }
 
 /**
- * Prefer Storefront Catalog cards.
- * If storefront responds OK, trust it even when empty (inactive cards must stay hidden).
- * Fall back to legacy only when storefront is unreachable / non-OK.
+ * Storefront Catalog cards (single source of truth — no legacy fallback).
+ * Empty is a valid answer (inactive cards stay hidden); non-OK throws so a
+ * stale/missing deployment surfaces as an error instead of old catalog data.
  */
 export async function fetchLensCatalogItems(type: string): Promise<LensCatalogItem[]> {
-  const storefrontUrl = `${BACKEND_BASE_URL}/api/storefront/cards?${new URLSearchParams({ family: type }).toString()}`;
-  try {
-    const storefrontRes = await fetch(storefrontUrl);
-    if (storefrontRes.ok) {
-      const data = (await storefrontRes.json()) as {
-        items?: Array<{ id?: string; name?: string; productCount?: number }>;
-      };
-      return mapStorefrontCardItems(data.items ?? []);
-    }
-  } catch {
-    // fall through to legacy
-  }
-
-  const url = `${BACKEND_BASE_URL}/api/lenses/items?${new URLSearchParams({ type }).toString()}`;
+  const url = `${BACKEND_BASE_URL}/api/storefront/cards?${new URLSearchParams({ family: type }).toString()}`;
   let response: Response;
   try {
     response = await fetch(url);
@@ -189,10 +186,12 @@ export async function fetchLensCatalogItems(type: string): Promise<LensCatalogIt
     throw new Error(`Cannot reach backend at ${BACKEND_BASE_URL} (${detail})`);
   }
   if (!response.ok) {
-    throw new Error(`Backend returned ${response.status} for lens items`);
+    throw new Error(`Storefront catalog unavailable (backend returned ${response.status})`);
   }
-  const data = (await response.json()) as { items?: LensCatalogItem[] };
-  return data.items ?? [];
+  const data = (await response.json()) as {
+    items?: Array<{ id?: string; name?: string; productCount?: number }>;
+  };
+  return mapStorefrontCardItems(data.items ?? []);
 }
 
 /** Visible parents under a storefront card (same membership resolver as admin). */
@@ -267,37 +266,14 @@ export type LensFacetsResponse = {
 export async function fetchLensFacets({
   type,
   item,
+  scope = 'public',
 }: {
   type: FilterOption;
   item?: string;
+  scope?: CatalogScope;
 }): Promise<LensFacetsResponse> {
-  const params = new URLSearchParams({
-    type: filterToApiType(type),
-  });
-  const trimmedItem = item?.trim();
-  if (trimmedItem) {
-    params.set('item', trimmedItem);
-  }
-
-  const url = `${BACKEND_BASE_URL}/api/lenses/coatings?${params.toString()}`;
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch (cause) {
-    const detail = cause instanceof Error ? cause.message : 'Network request failed';
-    throw new Error(`Cannot reach backend at ${BACKEND_BASE_URL} (${detail})`);
-  }
-  if (!response.ok) {
-    throw new Error(`Backend returned ${response.status} for lens coatings`);
-  }
-  const data = (await response.json()) as {
-    coatings?: string[];
-    powerShapes?: PowerShapeFilter[];
-  };
-  return {
-    coatings: data.coatings ?? [],
-    powerShapes: data.powerShapes ?? [],
-  };
+  void item;
+  return fetchCatalogFacets({ type: filterToApiType(type), scope });
 }
 
 /** @deprecated Prefer fetchLensFacets */
@@ -318,12 +294,14 @@ async function fetchAllLensesPages({
   item,
   coating,
   powerShape,
+  scope = 'public',
 }: {
   type: FilterOption;
   search?: string;
   item?: string;
   coating?: string;
   powerShape?: PowerShapeFilter;
+  scope?: CatalogScope;
 }): Promise<{
   items: LensesPageResponse['items'];
   powerMatch?: PowerMatchMeta | null;
@@ -342,6 +320,7 @@ async function fetchAllLensesPages({
       item,
       coating,
       powerShape,
+      scope,
     });
     if (page === 1) {
       powerMatch = data.powerMatch;
@@ -365,6 +344,7 @@ export async function fetchLensesPage({
   coating,
   powerShape,
   sort = DEFAULT_LENS_SORT,
+  scope = 'public',
 }: {
   page: number;
   limit?: number;
@@ -374,6 +354,8 @@ export async function fetchLensesPage({
   coating?: string;
   powerShape?: PowerShapeFilter;
   sort?: LensSortOption;
+  /** 'staff' for inventory / purchase-stock screens (cost + stock rows). */
+  scope?: CatalogScope;
 }): Promise<LensesPageResponse> {
   const trimmedSearch = search.trim();
   const planoSearch = isPlanoSearchQuery(trimmedSearch);
@@ -387,6 +369,7 @@ export async function fetchLensesPage({
       coating,
       powerShape,
       sort,
+      scope,
     });
   }
 
@@ -397,6 +380,7 @@ export async function fetchLensesPage({
       item,
       coating,
       powerShape,
+      scope,
     });
     const sorted = sortApiLenses(allItems.items, sort);
     return {
@@ -413,6 +397,7 @@ export async function fetchLensesPage({
     item,
     coating,
     powerShape,
+    scope,
   });
 }
 
@@ -433,6 +418,35 @@ function isPlanoApiLens(item: LensesPageResponse['items'][number]): boolean {
   );
 }
 
+function toApiLensItem(lens: LensItem): LensesPageResponse['items'][number] {
+  return {
+    id: lens.id,
+    lensType:
+      lens.lensType === 'Kryptok'
+        ? 'KRYPTOK'
+        : lens.lensType === 'Progressive'
+          ? 'PROGRESSIVE'
+          : 'SINGLE_VISION',
+    costPrice: lens.costPrice,
+    price: lens.price,
+    sph: lens.sph,
+    cyl: lens.cyl,
+    crossPower: lens.crossPower ?? null,
+    axis: lens.axis,
+    add: lens.add,
+    eye: lens.eye ?? null,
+    quantity: lens.quantity,
+    createdAt: lens.createdAt,
+    brand: lens.brand ?? null,
+    item: lens.item ?? null,
+    coating: lens.coating ?? null,
+    index: lens.index ?? null,
+    selectableRange: lens.selectableRange ?? null,
+    imageUrl: lens.imageUrl ?? null,
+    lensProductPowerId: lens.lensProductPowerId ?? null,
+  };
+}
+
 async function fetchLensesPageRaw({
   page,
   limit,
@@ -441,6 +455,7 @@ async function fetchLensesPageRaw({
   item,
   coating,
   powerShape,
+  scope = 'public',
 }: {
   page: number;
   limit: number;
@@ -449,53 +464,32 @@ async function fetchLensesPageRaw({
   item?: string;
   coating?: string;
   powerShape?: PowerShapeFilter;
+  scope?: CatalogScope;
 }): Promise<LensesPageResponse> {
-  const params = new URLSearchParams({
-    page: String(page),
-    limit: String(limit),
-    type: filterToApiType(type),
-  });
-
-  const trimmedSearch = search?.trim();
-  if (trimmedSearch) {
-    params.set('search', trimmedSearch);
-  }
-
-  const trimmedItem = item?.trim();
-  if (trimmedItem) {
-    params.set('item', trimmedItem);
-  }
-
-  const trimmedCoating = coating?.trim();
-  if (trimmedCoating) {
-    params.set('coating', trimmedCoating);
-  }
-
-  if (powerShape) {
-    params.set('powerShape', powerShape);
-  }
-
-  const url = `${BACKEND_BASE_URL}/api/lenses?${params.toString()}`;
+  // The legacy `item` filter has no catalog equivalent; fold it into search.
+  const effectiveSearch = search?.trim() || item?.trim() || '';
   const maxAttempts = 3;
   let lastError: Error | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        const retryable = response.status >= 500 || response.status === 429;
-        lastError = new Error(
-          response.status === 0
-            ? 'Failed to load lenses'
-            : `Failed to load lenses (${response.status})`
-        );
-        if (retryable && attempt < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, 350 * attempt));
-          continue;
-        }
-        throw lastError;
-      }
-      return (await response.json()) as LensesPageResponse;
+      const data = await fetchCatalogPowersPage({
+        scope,
+        page,
+        limit,
+        type: filterToApiType(type),
+        search: effectiveSearch,
+        coating,
+        powerShape,
+      });
+      return {
+        items: data.items.map(toApiLensItem),
+        total: data.total,
+        page: data.page,
+        limit: data.limit,
+        hasMore: data.hasMore,
+        powerMatch: null,
+      };
     } catch (cause) {
       lastError =
         cause instanceof Error ? cause : new Error('Failed to load lenses');
@@ -519,6 +513,7 @@ async function fetchPlanoLensesPage({
   coating,
   powerShape,
   sort = DEFAULT_LENS_SORT,
+  scope = 'public',
 }: {
   page: number;
   limit: number;
@@ -527,9 +522,10 @@ async function fetchPlanoLensesPage({
   coating?: string;
   powerShape?: PowerShapeFilter;
   sort?: LensSortOption;
+  scope?: CatalogScope;
 }): Promise<LensesPageResponse> {
   if (isCustomLensSort(sort)) {
-    const allItems = await fetchAllLensesPages({ type, item, coating, powerShape });
+    const allItems = await fetchAllLensesPages({ type, item, coating, powerShape, scope });
     const planoItems = sortApiLenses(allItems.items.filter(isPlanoApiLens), sort);
     return paginateItems(planoItems, page, limit);
   }
@@ -548,6 +544,7 @@ async function fetchPlanoLensesPage({
       item,
       coating,
       powerShape,
+      scope,
     });
     total = data.total;
     lastLimit = data.limit;
@@ -576,34 +573,31 @@ export async function fetchRelatedLenses(
   lensId: string,
   lensType: LensType
 ): Promise<LensItem[]> {
-  const params = new URLSearchParams({
-    id: lensId,
-    lensType: filterToApiType(lensType),
-  });
-
-  const response = await fetch(`${BACKEND_BASE_URL}/api/lenses/related?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error('Failed to load related lenses');
-  }
-
-  const data = (await response.json()) as { items: LensesPageResponse['items'] };
-  return (data.items ?? []).map(mapApiLens);
+  return fetchRelatedCatalogLenses(lensId, lensType);
 }
 
 export async function fetchProductSiblings(
   lensId: string,
-  lensType: LensType
+  lensType: LensType,
+  orderId?: string
 ): Promise<LensItem[]> {
-  const params = new URLSearchParams({
-    id: lensId,
-    lensType: filterToApiType(lensType),
-  });
-
-  const response = await fetch(`${BACKEND_BASE_URL}/api/lenses/siblings?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error('Failed to load product siblings');
+  const range = await fetchReplacementRange({ lensId, lensType, orderId });
+  if (!range) {
+    throw new Error('No power range found for this product.');
   }
-
-  const data = (await response.json()) as { items: LensesPageResponse['items'] };
-  return (data.items ?? []).map(mapApiLens);
+  return [
+    {
+      id: lensId,
+      costPrice: null,
+      price: 0,
+      sph: null,
+      cyl: null,
+      axis: null,
+      add: null,
+      quantity: 0,
+      createdAt: new Date().toISOString(),
+      lensType,
+      selectableRange: range,
+    },
+  ];
 }
