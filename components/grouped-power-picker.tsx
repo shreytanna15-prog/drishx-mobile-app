@@ -7,6 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { PrescriptionWheelPicker } from '@/components/prescription-wheel-picker';
 import type { BrandColorScheme } from '@/constants/brand-colors';
 import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { appAlert } from '@/lib/app-alert';
@@ -24,38 +25,6 @@ type Props = {
   picker: GroupedPickerGrouped;
   onAddResolved: (power: CatalogPower, qtyPairs: number) => Promise<void>;
 };
-
-function PowerChipRow({
-  options,
-  value,
-  onChange,
-  format = (n: number) => n.toFixed(2),
-}: {
-  options: number[];
-  value: number;
-  onChange: (n: number) => void;
-  format?: (n: number) => string;
-}) {
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View style={styles.chipRow}>
-      {options.map((opt) => {
-        const selected = Math.abs(opt - value) < 1e-6;
-        return (
-          <Pressable
-            key={opt}
-            onPress={() => onChange(opt)}
-            style={[styles.chip, selected && styles.chipSelected]}
-          >
-            <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-              {format(opt)}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
   const colors = useBrandColors();
@@ -201,24 +170,33 @@ export function GroupedPowerPicker({ product, picker, onAddResolved }: Props) {
         </View>
       ) : null}
 
-      <Text style={styles.label}>SPH</Text>
       {sphOptions.length === 0 ? (
         <Text style={styles.hint}>
           {needsAxisChoice ? 'Choose an axis to see powers.' : 'No powers in this band.'}
         </Text>
       ) : (
-        <PowerChipRow options={sphOptions} value={sph} onChange={setSph} />
-      )}
-
-      <Text style={styles.label}>CYL</Text>
-      {cylOptions.length === 0 ? (
-        <Text style={styles.hint}>No CYL for this SPH.</Text>
-      ) : cylOptions.length === 1 && cylOptions[0] === 0 ? (
-        <View style={[styles.chip, styles.chipDisabled]}>
-          <Text style={[styles.chipText, styles.chipTextDisabled]}>CYL 0.00 (only option)</Text>
+        <View style={styles.prescriptionCard}>
+          <View style={styles.prescriptionHeader}>
+            <Text style={styles.prescriptionHeaderLabel}>SPH</Text>
+            <Text style={styles.prescriptionHeaderLabel}>CYL</Text>
+          </View>
+          <View style={styles.prescriptionRow}>
+            <View style={styles.pickerColumn}>
+              <PrescriptionWheelPicker
+                options={sphOptions}
+                value={sph}
+                onChange={setSph}
+              />
+            </View>
+            <View style={styles.pickerColumn}>
+              <PrescriptionWheelPicker
+                options={cylOptions}
+                value={cyl}
+                onChange={setCyl}
+              />
+            </View>
+          </View>
         </View>
-      ) : (
-        <PowerChipRow options={cylOptions} value={cyl} onChange={setCyl} />
       )}
       <Text style={styles.hint}>
         {snapNotice ? 'CYL adjusted to the closest available power.' : 'Higher SPH may reduce available CYL.'}
@@ -291,8 +269,38 @@ const createStyles = (c: BrandColorScheme) =>
     },
     chipText: { fontSize: 13, fontWeight: '600', color: c.text },
     chipTextSelected: { color: c.primary },
-    chipDisabled: { borderStyle: 'dashed', opacity: 0.6 },
-    chipTextDisabled: { color: c.textMuted },
+    prescriptionCard: {
+      borderRadius: 12,
+      overflow: 'hidden',
+      borderWidth: 1,
+      borderColor: c.cardBorder,
+    },
+    prescriptionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: c.menuRowAlt,
+      paddingVertical: 10,
+      paddingHorizontal: 8,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.cardBorder,
+    },
+    prescriptionHeaderLabel: {
+      flex: 1,
+      textAlign: 'center',
+      fontSize: 11,
+      fontWeight: '600',
+      color: c.label,
+      letterSpacing: 1.2,
+      textTransform: 'uppercase',
+    },
+    prescriptionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: c.card,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
+    },
+    pickerColumn: { flex: 1 },
     meta: { fontSize: 13, color: c.text, marginTop: 4 },
     input: {
       borderRadius: 12,
